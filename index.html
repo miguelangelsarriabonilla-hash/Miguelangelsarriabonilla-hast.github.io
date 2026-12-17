@@ -22,7 +22,7 @@ function renderMonths(){ $('months').innerHTML=Array.from({length:7},(_,i)=>`<bu
 function selectMonth(m){currentMonth=m;currentDay=(m-1)*30+1;renderCalendar();renderLesson();}
 function renderCalendar(){renderMonths();$('monthName').textContent='Mes '+currentMonth+' · '+DB.days[(currentMonth-1)*30].monthTitle;$('days').innerHTML=DB.days.filter(x=>x.month===currentMonth).map(x=>`<button class="daybtn ${completed.includes(x.day)?'done':''} ${currentDay===x.day?'active':''}" onclick="openDay(${x.day})">${x.day}${completed.includes(x.day)?' ✓':''}</button>`).join('');}
 function openDay(d){currentDay=d;currentMonth=Math.ceil(d/30);renderCalendar();renderLesson();}
-function renderLesson(){let d=DB.days[currentDay-1];let vocab=d.vocab.length?d.vocab.map((v,i)=>`<div class="vocabrow"><div><b>${i+1}. ${v.en}</b><div class="muted small">${v.es}</div></div><button class="speak" onclick="speak(${JSON.stringify(v.en)})">🔊 Escuchar</button></div>`).join(''):'<p>Hoy no agregamos palabras nuevas: consolida vocabulario anterior y úsalo en conversación.</p>';
+function renderLesson(){let d=DB.days[currentDay-1];let vocab=d.vocab.length?d.vocab.map((v,i)=>`<div class="vocabrow"><div><b>${i+1}. ${v.en}</b><div class="muted small">${v.es}</div></div><button class="speak" data-speak="${v.en.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;')}">🔊 Escuchar</button></div>`).join(''):'<p>Hoy no agregamos palabras nuevas: consolida vocabulario anterior y úsalo en conversación.</p>';
 let q=d.quiz;let opts=q[1].map((o,i)=>`<label><input type="radio" name="quiz" value="${i}">${o}</label>`).join('');
 let vid=`https://www.youtube.com/results?search_query=${encodeURIComponent(d.videoQuery+' American English')}`;
 $('lesson').innerHTML=`<span class="tag">Mes ${d.month} · Día ${d.day} · ${d.monthTitle}</span><h2>${d.title}</h2><p class="muted">${d.focus}</p><h3>Objetivo de hoy</h3><p>${d.explanation}</p><h3>Explicación y ejemplos</h3><p>${d.explanation} Observa el orden de las palabras y repite los ejemplos en voz alta. No intentes memorizar reglas aisladas: crea oraciones relacionadas con tu vida diaria.</p><div class="card"><b>Ejemplos para practicar</b><p>${d.example.replaceAll(' / ','<br>')}</p><p class="muted small">Lee cada ejemplo lentamente, después a velocidad normal y finalmente sin mirar.</p></div><h3>Vocabulario del día</h3>${vocab}<h3>Pronunciación</h3><div class="toolrow"><button onclick="speakLesson()">🔊 Escuchar ejemplos</button><button class="secondary" onclick="startSpeakingPractice()">🎙️ Practicar hablando</button></div><div id="micResult" class="muted small">El reconocimiento de voz depende del soporte de Chrome. También puedes grabarte con la grabadora del celular.</div><p>Escucha las palabras en el video sugerido. Repite cada una tres veces: lento, natural y dentro de una frase. Presta atención al sonido americano de la R, TH y vocales cuando aparezcan.</p><h3>Video de apoyo</h3><a class="video" href="${vid}" target="_blank" rel="noopener">▶ Buscar videos: ${d.videoQuery}</a><h3>Tu práctica oral</h3><p>${d.task} Graba tu voz y vuelve a escucharla. Comprueba si se entiende cada palabra y si el ritmo es natural.</p><h3>Evaluación progresiva</h3><p>Responde la pregunta principal y cuatro preguntas de refuerzo. Necesitas 4 de 5 para superar el día.</p><p>${q[0]}</p><div class="quiz">${opts}</div><button onclick="checkQuiz()">Comprobar respuesta</button><div id="feedback" class="feedback"></div><div id="extraQuiz"></div><div id="scoreFeedback" class="feedback"></div><div class="actions"><button onclick="markDone()">Marcar clase completada</button><button class="secondary" onclick="openDay(Math.max(1,currentDay-1))">Anterior</button><button class="secondary" onclick="openDay(Math.min(210,currentDay+1))">Siguiente</button></div><p class="muted small">${completed.includes(currentDay)?'Esta clase ya está marcada como completada.':'Marca la clase cuando hayas terminado explicación, práctica y examen.'}</p>`;
@@ -66,10 +66,23 @@ function toggleKnown(i,val){if(val&&!known.includes(i))known.push(i);if(!val)kno
 function showUnknown(){let arr=DB.vocab.map((v,i)=>({...v,i})).filter(v=>!known.includes(v.i)).slice(0,100);$('reviewList').innerHTML=arr.map(v=>`<div class="vocabrow"><b>${v.en}</b><span>${v.es}</span></div>`).join('')||'<p>¡Excelente! Has marcado todas las palabras como conocidas.</p>';}
 
 function speak(text){
- if(!('speechSynthesis' in window)){alert('Este navegador no admite audio de voz.');return;}
- speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);u.lang='en-US';u.rate=0.88;
- const v=speechSynthesis.getVoices().find(x=>x.lang==='en-US');if(v)u.voice=v;speechSynthesis.speak(u);
+ const synth=window.speechSynthesis;
+ if(!synth || typeof window.SpeechSynthesisUtterance!=='function'){
+  const box=$('micResult');if(box)box.textContent='Este navegador no ofrece síntesis de voz. Prueba Chrome actualizado y el motor de texto a voz de Google.';
+  else alert('Este navegador no ofrece síntesis de voz.');
+  return;
+ }
+ synth.cancel();
+ const u=new window.SpeechSynthesisUtterance(String(text));u.lang='en-US';u.rate=0.88;
+ const voices=synth.getVoices();const v=voices.find(x=>x.lang.toLowerCase()==='en-us')||voices.find(x=>x.lang.toLowerCase().startsWith('en-'));
+ if(v)u.voice=v;
+ u.onstart=()=>{const box=$('micResult');if(box)box.textContent='Reproduciendo pronunciación en inglés americano…';};
+ u.onend=()=>{const box=$('micResult');if(box)box.textContent='Audio terminado. Pulsa otra palabra para repetir.';};
+ u.onerror=(e)=>{const box=$('micResult');if(box)box.textContent='No se pudo reproducir el audio ('+(e.error||'error de voz')+'). Revisa el motor de texto a voz de Android.';};
+ synth.resume();synth.speak(u);
 }
+window.speak=speak;
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-speak]');if(b)speak(b.dataset.speak);});
 function speakLesson(){const d=DB.days[currentDay-1];speak(d.title+'. '+d.example.replaceAll(' / ','. ')+'. '+d.task);}
 function startSpeakingPractice(){
  const box=$('micResult'),SR=window.SpeechRecognition||window.webkitSpeechRecognition;
